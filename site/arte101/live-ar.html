@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f3ee">
+  <title>ARTE 101 · Live MindAR Test</title>
+  <link rel="stylesheet" href="./studio.css">
+  <style>
+    body { margin:0; min-height:100vh; background:#f4f3ee; color:#171714; font:16px/1.45 system-ui,sans-serif; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:1rem 1.4rem; background:#111; color:#fff; font:700 14px/1.2 monospace; letter-spacing:.08em; }
+    header a { color:#fff; } main { max-width:1120px; margin:auto; padding:24px; }
+    .layout { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:20px; align-items:start; }
+    .viewer { position:relative; min-height:500px; background:#e7e5dd; overflow:hidden; border:2px solid #111; }
+    #ar-container { position:absolute; inset:0; z-index:0; isolation:isolate; } #ar-container video { width:100%; height:100%; object-fit:cover; }
+    #ar-container canvas { position:absolute; inset:0; width:100%; height:100%; }
+    .preview { display:grid; place-items:center; min-height:500px; }
+    .preview[hidden] { display:none; }
+    .preview img { width:min(70%,420px); border:1px solid #aaa; box-shadow:12px 12px #111; }
+    .box { border:2px solid #111; background:white; padding:18px; margin-bottom:14px; }
+    h1 { margin:0 0 .4rem; font:800 clamp(1.4rem,3vw,2.2rem)/1.05 monospace; }
+    h2 { margin:0 0 .6rem; font:700 1rem monospace; text-transform:uppercase; }
+    p { margin:.5rem 0; } .muted { color:#555; font-size:.9rem; }
+    button,.button { display:block; width:100%; border:2px solid #111; background:#fff; color:#111; font:700 14px monospace; letter-spacing:.04em; padding:12px; margin-top:8px; text-align:center; cursor:pointer; text-decoration:none; }
+    button.primary { background:#fff000; } button:disabled { opacity:.5; cursor:wait; }
+    progress { width:100%; height:14px; accent-color:#00c895; }
+    #status { min-height:3em; font:13px/1.4 monospace; }
+    .tag { display:inline-block; padding:3px 6px; background:#00c895; font:700 11px monospace; }
+    .warning { background:#fff5bd; padding:10px; font-size:.85rem; }
+    @media(max-width:760px) { header { padding:12px; } main { padding:12px; } .layout { grid-template-columns:1fr; } .viewer,.preview { min-height:55vh; } }
+  </style>
+  <script type="importmap">
+    {"imports":{"three":"./vendor/three-r160/build/three.module.js","three/addons/":"./vendor/three-r160/examples/jsm/"}}
+  </script>
+</head>
+<body>
+  <header><span>ARTE 101 / LIVE MINDAR TEST</span><a href="./index.html#stage-5" target="_blank" rel="noreferrer">OPEN WORKSHOP IN NEW TAB</a></header>
+  <main>
+    <div class="box">
+      <h1>Print the poster. Track the lettering.</h1>
+      <p>This page compiles the poster into a MindAR target, then anchors its traced extrusion to that image.</p>
+      <span class="tag">LOCAL COMPILER · LOCAL RUNTIME · NO CDN</span>
+    </div>
+    <div class="layout">
+      <section class="viewer" aria-label="AR camera and model preview">
+        <div id="preview" class="preview"><img src="./assets/arte101-hi-lettering.svg" alt="HI lettering poster target"></div>
+        <div id="ar-container" hidden></div>
+      </section>
+      <aside>
+        <section class="box">
+          <h2>1. Compile this target</h2>
+          <p class="muted">Print the same poster at 100%. MindAR reads the full poster image.</p>
+          <a class="button" href="./assets/arte101-hi-lettering.svg" target="_blank" rel="noreferrer">OPEN PRINT TARGET</a>
+          <progress id="progress" max="100" value="0"></progress>
+          <button class="primary" id="compile">COMPILE TARGET</button>
+        </section>
+        <section class="box">
+          <h2>2. Start image tracking</h2>
+          <p class="muted">Open this tailnet HTTPS link on your phone with Tailscale connected. Allow camera access when your browser asks.</p>
+          <button id="start" disabled>START CAMERA</button>
+          <button id="stop" disabled>STOP CAMERA</button>
+        </section>
+        <section class="box"><h2>Session status</h2><div id="status" role="status" aria-live="polite">The poster preview is ready. Compile the target first.</div><p class="warning">The compiled target stays in this browser session. This page does not upload artwork or publish a public site.</p></section>
+      </aside>
+    </div>
+  </main>
+  <script src="./vendor/imagetracer_v1.2.6.js"></script>
+  <script type="module" src="./live-ar.js"></script>
+</body>
+</html>

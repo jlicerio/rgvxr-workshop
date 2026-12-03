@@ -1,0 +1,29 @@
+{
+  "_comment": "One owner for every pipeline limit. All three tools read this file. Change a number here, not in code.",
+  "input_max_px": 768,
+  "max_colors": 6,
+  "max_paths": 400,
+  "max_meshes": 20,
+  "max_vertices": 100000,
+  "curve_segments": 8,
+  "max_glb_mb": 2,
+  "trace": {
+    "default_colors": 3,
+    "simplify": 3,
+    "filter_speckle": 96,
+    "path_precision": 2,
+    "background_tolerance_pct": 45
+  },
+  "notes": {
+    "input_max_px": "Long edge of the image handed to the tracer. Keep native sample resolution when possible.",
+    "max_colors": "Palette cap before tracing. 999 fills was the measured failure.",
+    "max_paths": "Warn above this after tracing.",
+    "max_meshes": "Warn above this after extrusion.",
+    "max_vertices": "Warn above this after extrusion and on import.",
+    "curve_segments": "Default curve detail in Bekuto. Chosen so a 6-colour trace stays under max_glb_mb.",
+    "max_glb_mb": "Block above this size on import in RGVXR.",
+    "background_tolerance_pct": "Edge flood fill tolerance for paper and antialias fringe removal. Lower it to preserve pale edge-connected marks.",
+    "filter_speckle": "Minimum contour detail. Raise it to discard tiny antialias fragments; lower it to retain fine marks.",
+    "trace.default_colors": "Default palette cap for clean lettering. Raise it for artwork with more intended colors."
+  }
+}

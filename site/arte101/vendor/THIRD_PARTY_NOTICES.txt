@@ -1,0 +1,21 @@
+Third-party browser libraries copied from existing local workshop dependencies (no new npm installs):
+
+- three.module.js, three.core.js, OrbitControls.js, SVGLoader.js, GLTFExporter.js, RoomEnvironment.js
+  Source: ../extrude/source/node_modules/three/ (three 0.186.1)
+  License: MIT
+
+- imagetracer_v1.2.6.js
+  Source: ../extrude/source/node_modules/imagetracerjs/imagetracer_v1.2.6.js (imagetracerjs 1.2.6)
+  License: Unlicense / Public Domain
+
+- jszip.min.js
+  Source: ../extrude/source/node_modules/jszip/dist/jszip.min.js (jszip 3.10.2)
+  License: MIT / GPLv3 dual-licensed (used under MIT)
+
+- MindAR image compiler and tracking runtime, dist files
+  Source: mind-ar 1.2.5 (official npm package from hiukim/mind-ar-js).
+  License: MIT
+
+- three-r160 module and SVG / CSS3D helpers
+  Source: three 0.160.0 official npm package.
+  License: MIT

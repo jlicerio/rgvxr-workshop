@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arte 101 · MindAR Guided Studio — RGVXR Workshop</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../assets/rgvxr-tokens.css">
+<link rel="stylesheet" href="./studio.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/"
+  }
+}
+</script>
+</head>
+<body class="studio">
+  <div class="studio-viewport" id="viewport" data-backdrop="paper" data-panel-open="true">
+    <!-- Floating compact black top controls -->
+    <header class="top-chrome" aria-label="Studio controls">
+      <div class="top-left">
+        <a class="brand-pill" href="../" title="Back to RGVXR Workshop Hub">
+          <span class="glyph" aria-hidden="true"></span>
+          <span>ARTE 101</span>
+          <span class="sep sub">/</span>
+          <span class="sub">MINDAR STUDIO</span>
+        </a>
+
+        <ul class="stage-seg" role="tablist" aria-label="Guided build stages">
+          <li><button type="button" role="tab" data-stage="1" aria-current="step"><span class="n">01</span><span class="lbl">Art</span></button></li>
+          <li><button type="button" role="tab" data-stage="2"><span class="n">02</span><span class="lbl">Trace</span></button></li>
+          <li><button type="button" role="tab" data-stage="3"><span class="n">03</span><span class="lbl">Texture</span></button></li>
+          <li><button type="button" role="tab" data-stage="4"><span class="n">04</span><span class="lbl">Extrude</span></button></li>
+          <li><button type="button" role="tab" data-stage="5"><span class="n">05</span><span class="lbl">MindAR</span></button></li>
+          <li><button type="button" role="tab" data-stage="6"><span class="n">06</span><span class="lbl">Export</span></button></li>
+        </ul>
+
+        <button type="button" class="cmd-btn" id="btnLoadArt" title="Import artwork image or SVG">
+          <span>Load Art</span>
+        </button>
+      </div>
+
+      <div class="top-right">
+        <button type="button" class="cmd-btn" id="btnQuickPng" title="Download PNG snapshot of current canvas">
+          <span>PNG</span>
+        </button>
+        <button type="button" class="cmd-btn" id="btnQuickGlb" title="Export 3D extruded model as GLB">
+          <span>GLB</span>
+        </button>
+        <button type="button" class="cmd-btn" id="btnQuickZip" title="Download project assets as an offline ZIP">
+          <span>Assets ZIP</span>
+        </button>
+        <button type="button" class="cmd-btn" id="btnPanelToggle" aria-expanded="true" aria-controls="configPanel" title="Toggle configuration side panel (S)">
+          <span>Panel</span>
+          <span class="kbd-cap hide-sm" aria-hidden="true">S</span>
+        </button>
+        <button type="button" class="cmd-btn" id="btnMenuOpen" aria-expanded="false" aria-controls="toolsModal" title="Workshop route & shortcuts (M)">
+          <span>Menu</span>
+          <span class="kbd-cap hide-sm" aria-hidden="true">M</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Error / info notification region -->
+    <div class="stage-alert" id="stageAlert" role="alert" hidden>
+      <span id="stageAlertText"></span>
+      <button type="button" id="stageAlertClose" aria-label="Dismiss alert">OK</button>
+    </div>
+
+    <!-- Hidden file pickers -->
+    <input class="sr-only" type="file" id="fileArtInput" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg">
+    <input class="sr-only" type="file" id="fileMindInput" accept=".mind,application/octet-stream">
+    <input class="sr-only" type="file" id="fileSwatchInput" accept="image/png,image/jpeg,image/webp">
+    <input class="sr-only" type="file" id="fileAnimatedTextureInput" accept="video/*,image/gif">
+
+    <!-- Full-bleed Stage: 2D Canvas (Art / Texture / MindAR Feature View) -->
+    <main class="stage-layer stage-2d" id="stage2d" aria-label="2D artwork and texture preview">
+      <div class="stage-canvas-frame">
+        <canvas id="canvas2d" width="900" height="900"></canvas>
+      </div>
+    </main>
+
+    <!-- Full-bleed Stage: Live Traced SVG View -->
+    <section class="stage-layer stage-2d" id="stageTrace" hidden aria-label="Traced vector outline preview">
+      <div class="stage-canvas-frame">
+        <div id="svgStage" data-view="fill"></div>
+      </div>
+    </section>
+
+    <!-- Full-bleed Stage: 3D Extrude & MindAR Anchor Preview -->
+    <section class="stage-layer" id="stage3dWrap" hidden aria-label="3D extrusion and MindAR preview">
+      <video id="stageWebcam" autoplay muted playsinline hidden></video>
+      <div id="stage3d"></div>
+      <div class="ar-guide-overlay" id="arGuideOverlay" hidden>
+        <div class="ar-guide-box">
+          <span class="ar-guide-label">MindAR Target Guide · Local Preview Simulation</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full-bleed Stage: Local Export Summary -->
+    <section class="stage-layer stage-export" id="stageExport" hidden aria-label="Local export manifest">
+      <div class="export-card">
+        <div class="export-head">
+          <h1>Local Project Assets Bundle</h1>
+          <span class="export-badge warn" id="exportModeBadge">Assets Bundle · Offline ZIP</span>
+        </div>
+        <p class="export-note">
+          Downloads a local project-assets ZIP (artwork PNG, traced SVG, 3D GLB, swatches, <code>project.json</code>, and an inspection scaffold).
+          <strong>This ZIP contains assets only:</strong> it does not include the MindAR viewer or compiled target. Use the <a href="./live-ar.html">live MindAR test</a> to compile and track the sample print.
+          MindAR image tracking is the only tracking mode. A share link opens the viewer; it does not track the printed image. No external uploads, GitHub publishing, or email intake.
+        </p>
+        <div class="export-manifest-grid" id="exportManifestGrid">
+          <div class="manifest-item"><span class="k">Artwork</span><span class="v" id="exArt">—</span></div>
+          <div class="manifest-item"><span class="k">Traced SVG</span><span class="v" id="exTrace">—</span></div>
+          <div class="manifest-item"><span class="k">Texture Swatches</span><span class="v" id="exSwatches">—</span></div>
+          <div class="manifest-item"><span class="k">3D Extruded GLB</span><span class="v" id="exGlb">—</span></div>
+          <div class="manifest-item"><span class="k">MindAR Target (.mind)</span><span class="v" id="exMind">—</span></div>
+          <div class="manifest-item"><span class="k">Budget Check</span><span class="v" id="exBudget">—</span></div>
+        </div>
+        <div class="export-actions">
+          <button type="button" class="cmd-btn accent" id="btnExportZipMain">Download Assets Bundle ZIP</button>
+          <button type="button" class="cmd-btn" id="btnExportGlbMain">Download GLB</button>
+          <button type="button" class="cmd-btn" id="btnExportSvgMain">Download SVG</button>
+          <button type="button" class="cmd-btn" id="btnExportArtMain">Download Artwork PNG</button>
+          <button type="button" class="cmd-btn" id="btnExportSwatchMain">Download Active Swatch PNG</button>
+          <button type="button" class="cmd-btn" id="btnExportJsonMain">Download project.json</button>
+        </div>
+        <p class="export-note" id="exportRunHint">
+          Camera access needs a secure HTTPS connection. Open this page from its deployed URL or a local secure context.
+        </p>
+      </div>
+    </section>
+
+    <!-- Toggleable Right-Hand Configuration Side Panel -->
+    <aside class="config-panel" id="configPanel" aria-label="Studio configuration panel">
+      <div class="panel-header">
+        <h2 id="panelTitle">Workshop controls</h2>
+        <button type="button" class="panel-mini-btn" id="btnCopyCfg" title="Copy settings JSON">Copy</button>
+        <button type="button" class="panel-mini-btn" id="btnResetCfg" title="Reset all settings to defaults">Reset</button>
+        <button type="button" class="panel-mini-btn" id="btnClosePanel" aria-label="Collapse panel">×</button>
+      </div>
+
+      <div class="panel-scroll">
+        <!-- GROUP 1: ARTWORK IMPORT & PREP -->
+        <details class="cfg-group" data-group="1" open>
+          <summary>01 Artwork <span class="tag live" id="tagArt">Loaded</span></summary>
+          <div class="cfg-body">
+            <label class="file-drop-btn" for="fileArtInput">Import PNG / JPG / WebP / SVG</label>
+            <div class="ctrl-grid-3">
+              <button type="button" class="chip-btn active" data-sample="lettering">HI! Lettering</button>
+            </div>
+            <div class="ctrl-grid-2">
+              <button type="button" class="chip-btn" id="btnDrawMode" aria-pressed="false">Draw Pad: Off</button>
+              <button type="button" class="chip-btn" id="btnClearDraw" disabled>Clear Sketch</button>
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="artWidthMm">Print width (mm)</label><span class="ctrl-val" id="valArtWidthMm">150 mm</span></div>
+              <input id="artWidthMm" type="range" min="80" max="420" step="5" value="150">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="artMarginPct">Quiet margin (%)</label><span class="ctrl-val" id="valArtMarginPct">6%</span></div>
+              <input id="artMarginPct" type="range" min="0" max="20" step="1" value="6">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="artBrightness">Brightness</label><span class="ctrl-val" id="valArtBrightness">100%</span></div>
+              <input id="artBrightness" type="range" min="50" max="150" step="2" value="100">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="artContrast">Contrast</label><span class="ctrl-val" id="valArtContrast">100%</span></div>
+              <input id="artContrast" type="range" min="50" max="200" step="2" value="100">
+            </div>
+            <div class="ctrl-grid-2">
+              <div class="ctrl-row">
+                <div class="ctrl-head"><label for="artRotate">Rotation</label></div>
+                <select id="artRotate">
+                  <option value="0">0°</option>
+                  <option value="90">90°</option>
+                  <option value="180">180°</option>
+                  <option value="270">270°</option>
+                </select>
+              </div>
+              <div class="ctrl-row">
+                <div class="ctrl-head"><label for="stageBackdrop">Canvas Backdrop</label></div>
+                <select id="stageBackdrop">
+                  <option value="paper">Studio Paper</option>
+                  <option value="ivory">Warm Ivory</option>
+                  <option value="white">Pure White</option>
+                  <option value="slate">Neutral Slate</option>
+                  <option value="ink">Dark Ink</option>
+                </select>
+              </div>
+            </div>
+            <div class="ctrl-row inline">
+              <label for="artShowGuides">Show print margin &amp; center guides</label>
+              <input id="artShowGuides" type="checkbox" checked>
+            </div>
+            <div class="ctrl-row inline">
+              <label for="artInvert">Invert artwork luminance</label>
+              <input id="artInvert" type="checkbox">
+            </div>
+          </div>
+        </details>
+
+        <!-- GROUP 2: OUTLINE TRACING -->
+        <details class="cfg-group" data-group="2">
+          <summary>02 Outline Trace <span class="tag" id="tagTrace">0 paths</span></summary>
+          <div class="cfg-body">
+            <div class="ctrl-grid-3">
+              <button type="button" class="chip-btn active" data-trace-view="fill">Fills</button>
+              <button type="button" class="chip-btn" data-trace-view="wireframe">Outlines</button>
+              <button type="button" class="chip-btn" id="btnRunTrace">Re-Trace</button>
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="traceColors">Palette cap</label><span class="ctrl-val" id="valTraceColors">3</span></div>
+              <input id="traceColors" type="range" min="2" max="8" step="1" value="3">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="traceMaxPx">Input long edge (px)</label><span class="ctrl-val" id="valTraceMaxPx">768 px</span></div>
+              <input id="traceMaxPx" type="range" min="256" max="1024" step="32" value="768">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="traceSimplify">Simplify (ltres / qtres)</label><span class="ctrl-val" id="valTraceSimplify">3.0</span></div>
+              <input id="traceSimplify" type="range" min="0.5" max="5" step="0.5" value="3">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="traceSpeckle">Speckle cleanup</label><span class="ctrl-val" id="valTraceSpeckle">96</span></div>
+              <input id="traceSpeckle" type="range" min="0" max="256" step="8" value="96">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="traceBgTol">Paper edge cleanup</label><span class="ctrl-val" id="valTraceBgTol">45%</span></div>
+              <input id="traceBgTol" type="range" min="0" max="50" step="1" value="45">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="tracePrecision">Path decimal precision</label><span class="ctrl-val" id="valTracePrecision">2</span></div>
+              <input id="tracePrecision" type="range" min="0" max="3" step="1" value="2">
+            </div>
+            <div class="ctrl-row inline">
+              <label for="traceClearBg">Flood-clear outer paper edge</label>
+              <input id="traceClearBg" type="checkbox" checked>
+            </div>
+            <div class="palette-strip" id="tracePaletteStrip" aria-label="Extracted trace palette"></div>
+            <p class="cfg-note">Reuses the <code>bitmapTrace</code> flood-fill + deterministic palette pipeline with limits from <code>pipeline-budget.json</code>.</p>
+          </div>
+        </details>
+
+        <!-- GROUP 3: PROCEDURAL TEXTURE SWATCHES -->
+        <details class="cfg-group" data-group="3">
+          <summary>03 Textures & Layers <span class="tag" id="tagTexture">3 slots</span></summary>
+          <div class="cfg-body">
+            <p class="cfg-note">Choose one layer per color or per traced shape. Assign each layer its own surface.</p>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extLayerMode">Split layers by</label></div>
+              <select id="extLayerMode">
+                <option value="color" selected>Fill color</option>
+                <option value="shape">Individual traced shapes</option>
+              </select>
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extTexMode">Apply to all layers</label></div>
+              <select id="extTexMode">
+                <option value="none" selected>Keep fill colors</option>
+                <option value="swatch-0">Swatch 1</option>
+                <option value="swatch-1">Swatch 2</option>
+                <option value="swatch-2">Swatch 3</option>
+                <option value="cycle">Cycle swatches</option>
+                <option value="media">Video or GIF</option>
+              </select>
+            </div>
+            <div class="layer-list" id="colorLayerAssignments" aria-label="Layer texture assignments">
+              <p class="cfg-note">Run the trace to create color layers.</p>
+            </div>
+            <div class="ctrl-grid-2">
+              <label class="chip-btn" for="fileAnimatedTextureInput">Choose video or GIF</label>
+              <button type="button" class="chip-btn" id="btnClearAnimatedTexture" disabled>Remove media</button>
+            </div>
+            <p class="cfg-note" id="animatedTextureStatus">No animated texture loaded.</p>
+            <div class="ctrl-grid-3" id="swatchSlotBtns">
+              <button type="button" class="chip-btn active" data-swatch-slot="0">Swatch 1</button>
+              <button type="button" class="chip-btn" data-swatch-slot="1">Swatch 2</button>
+              <button type="button" class="chip-btn" data-swatch-slot="2">Swatch 3</button>
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="texPattern">Pattern grammar</label></div>
+              <select id="texPattern">
+                <option value="dots">Halftone Dots</option>
+                <option value="grid">Architectural Grid</option>
+                <option value="crosshatch">Crosshatch</option>
+                <option value="stripes">Diagonal Stripes</option>
+                <option value="rings">Concentric Ripples</option>
+                <option value="checker">Offset Checker</option>
+                <option value="stipple">Seeded Stipple</option>
+              </select>
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="texSpacing">Cell spacing</label><span class="ctrl-val" id="valTexSpacing">28 px</span></div>
+              <input id="texSpacing" type="range" min="10" max="96" step="2" value="28">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="texSize">Element scale</label><span class="ctrl-val" id="valTexSize">42%</span></div>
+              <input id="texSize" type="range" min="8" max="92" step="2" value="42">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="texAngle">Pattern rotation</label><span class="ctrl-val" id="valTexAngle">15°</span></div>
+              <input id="texAngle" type="range" min="0" max="180" step="5" value="15">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="texJitter">Seeded jitter</label><span class="ctrl-val" id="valTexJitter">0%</span></div>
+              <input id="texJitter" type="range" min="0" max="60" step="2" value="0">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="texSeed">Deterministic seed</label><span class="ctrl-val" id="valTexSeed">101</span></div>
+              <input id="texSeed" type="range" min="1" max="999" step="1" value="101">
+            </div>
+            <div class="ctrl-grid-2">
+              <div class="ctrl-row inline">
+                <label for="texFg">Ink</label>
+                <input id="texFg" type="color" value="#111111">
+              </div>
+              <div class="ctrl-row inline">
+                <label for="texBg">Ground</label>
+                <input id="texBg" type="color" value="#fff700">
+              </div>
+            </div>
+            <div class="ctrl-row inline">
+              <label for="texTransparent">Transparent background</label>
+              <input id="texTransparent" type="checkbox">
+            </div>
+            <div class="ctrl-grid-2">
+              <label class="chip-btn" for="fileSwatchInput">Load PNG Swatch</label>
+              <button type="button" class="chip-btn" id="btnSamplePaletteToTex">Use Art Colors</button>
+            </div>
+          </div>
+        </details>
+
+        <!-- GROUP 4: 3D EXTRUSION & MATERIAL STUDIO -->
+        <details class="cfg-group" data-group="4">
+          <summary>04 Extrude 3D <span class="tag" id="tagExtrude">0 verts</span></summary>
+          <div class="cfg-body">
+            <div class="metric-list">
+              <div class="metric-box" id="mMeshes"><span class="mk">Meshes</span><span class="mv">0</span></div>
+              <div class="metric-box" id="mVerts"><span class="mk">Vertices</span><span class="mv">0</span></div>
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extDepth">Extrusion depth</label><span class="ctrl-val" id="valExtDepth">18</span></div>
+              <input id="extDepth" type="range" min="1" max="80" step="1" value="18">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extStepZ">Per-color Z step</label><span class="ctrl-val" id="valExtStepZ">0.0</span></div>
+              <input id="extStepZ" type="range" min="0" max="20" step="0.5" value="0">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extCurveSegs">Curve segments</label><span class="ctrl-val" id="valExtCurveSegs">8</span></div>
+              <input id="extCurveSegs" type="range" min="2" max="16" step="1" value="8">
+            </div>
+            <div class="ctrl-row inline">
+              <label for="extBevel">Bevel edges</label>
+              <input id="extBevel" type="checkbox" checked>
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extBevelSize">Bevel thickness</label><span class="ctrl-val" id="valExtBevelSize">1.2</span></div>
+              <input id="extBevelSize" type="range" min="0.2" max="6" step="0.2" value="1.2">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extUvScale">Texture UV repeat</label><span class="ctrl-val" id="valExtUvScale">2.0×</span></div>
+              <input id="extUvScale" type="range" min="0.5" max="8" step="0.25" value="2">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label>Material finish preset</label></div>
+              <div class="ctrl-grid-2">
+                <button type="button" class="chip-btn active" data-mat-preset="clay">Studio Clay</button>
+                <button type="button" class="chip-btn" data-mat-preset="riso">Risograph</button>
+                <button type="button" class="chip-btn" data-mat-preset="chrome">Liquid Chrome</button>
+                <button type="button" class="chip-btn" data-mat-preset="holo">Gloss Foil</button>
+              </div>
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label>Lighting preset</label></div>
+              <div class="ctrl-grid-3">
+                <button type="button" class="chip-btn active" data-light-preset="daylight">Daylight</button>
+                <button type="button" class="chip-btn" data-light-preset="sunset">RGV Sunset</button>
+                <button type="button" class="chip-btn" data-light-preset="gallery">Gallery Rim</button>
+              </div>
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extRoughness">Roughness</label><span class="ctrl-val" id="valExtRoughness">0.38</span></div>
+              <input id="extRoughness" type="range" min="0" max="1" step="0.02" value="0.38">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extMetalness">Metalness</label><span class="ctrl-val" id="valExtMetalness">0.12</span></div>
+              <input id="extMetalness" type="range" min="0" max="1" step="0.02" value="0.12">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extClearcoat">Clearcoat</label><span class="ctrl-val" id="valExtClearcoat">0.35</span></div>
+              <input id="extClearcoat" type="range" min="0" max="1" step="0.05" value="0.35">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extKeyLight">Key light intensity</label><span class="ctrl-val" id="valExtKeyLight">2.2</span></div>
+              <input id="extKeyLight" type="range" min="0.2" max="4.5" step="0.1" value="2.2">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="extAutoRot">Auto-rotate speed</label><span class="ctrl-val" id="valExtAutoRot">0.35</span></div>
+              <input id="extAutoRot" type="range" min="0" max="2" step="0.05" value="0.35">
+            </div>
+            <div class="ctrl-row inline">
+              <label for="extWireframe">Wireframe inspection</label>
+              <input id="extWireframe" type="checkbox">
+            </div>
+            <div class="ctrl-row inline">
+              <label for="extGrid">Show floor grid</label>
+              <input id="extGrid" type="checkbox" checked>
+            </div>
+            <button type="button" class="chip-btn" id="btnResetCamera">Reset 3D Camera</button>
+          </div>
+        </details>
+
+        <!-- GROUP 5: MINDAR IMAGE TARGET (ONLY TRACKING MODE) -->
+        <details class="cfg-group" data-group="5">
+          <summary>05 MindAR Target <span class="tag warn" id="tagMind">Check</span></summary>
+          <div class="cfg-body">
+            <div class="cfg-callout">
+              <strong>Tracking mode: MindAR Image Target only.</strong>
+              A share link opens the viewer. Image tracking starts only after camera permission.
+            </div>
+            <div class="ctrl-grid-2">
+              <button type="button" class="chip-btn active" data-mind-view="anchor">3D Preview Sim</button>
+              <button type="button" class="chip-btn" data-mind-view="features">Est. Features</button>
+            </div>
+            <div class="metric-list">
+              <div class="metric-box" id="mMindScore"><span class="mk">Est. Features</span><span class="mv">—</span></div>
+              <div class="metric-box" id="mMindPts"><span class="mk">Est. Corners</span><span class="mv">—</span></div>
+              <div class="metric-box" id="mMindContrast"><span class="mk">Est. Contrast</span><span class="mv">—</span></div>
+              <div class="metric-box" id="mMindBalance"><span class="mk">Quadrant Bal.</span><span class="mv">—</span></div>
+            </div>
+            <p class="cfg-note" id="mindQualitySummary">Local pre-compile artwork feature estimate (not generated by MindAR compiler).</p>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="mindScale">AR overlay scale</label><span class="ctrl-val" id="valMindScale">0.78×</span></div>
+              <input id="mindScale" type="range" min="0.25" max="1.6" step="0.02" value="0.78">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="mindOffsetZ">Float height (Z)</label><span class="ctrl-val" id="valMindOffsetZ">0.16</span></div>
+              <input id="mindOffsetZ" type="range" min="0" max="0.8" step="0.02" value="0.16">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="mindTiltX">Overlay pitch</label><span class="ctrl-val" id="valMindTiltX">0°</span></div>
+              <input id="mindTiltX" type="range" min="-90" max="90" step="5" value="0">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="mindCycleSec">Swatch cycle interval</label><span class="ctrl-val" id="valMindCycleSec">2.5 s</span></div>
+              <input id="mindCycleSec" type="range" min="0.5" max="8" step="0.5" value="2.5">
+            </div>
+            <div class="ctrl-row inline">
+              <label for="mindShowTargetCard">Show printed target card in 3D</label>
+              <input id="mindShowTargetCard" type="checkbox" checked>
+            </div>
+            <div class="ctrl-grid-2">
+              <button type="button" class="chip-btn" id="btnToggleWebcam">Camera Backdrop · no tracking</button>
+              <label class="chip-btn" for="fileMindInput">Attach .mind File</label>
+            </div>
+            <button type="button" class="chip-btn" id="btnPrintTarget">Print Artwork Target Sheet</button>
+            <p class="cfg-note" id="mindCompilerStatus">
+              <strong>Live test available:</strong> compile the printed sample image and track its traced 3D extrusion in the local MindAR viewer.
+            </p>
+            <a class="chip-btn" href="./live-ar.html" target="_blank" rel="noreferrer">Open live MindAR camera test</a>
+          </div>
+        </details>
+
+        <!-- GROUP 6: LOCAL EXPORT & SHARE LINK -->
+        <details class="cfg-group" data-group="6">
+          <summary>06 Local Export <span class="tag">Offline ZIP</span></summary>
+          <div class="cfg-body">
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="expTitle">Project title</label></div>
+              <input id="expTitle" type="text" value="Arte 101 Piece" maxlength="64">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="expSlug">Bundle filename</label></div>
+              <input id="expSlug" type="text" value="arte101-mindar-piece" maxlength="64">
+            </div>
+            <div class="ctrl-row">
+              <div class="ctrl-head"><label for="expLaunchUrl">Share link (opens the viewer; no QR is generated)</label></div>
+              <input id="expLaunchUrl" type="text" value="" placeholder="Live MindAR sample link" maxlength="200">
+            </div>
+            <div class="ctrl-row inline">
+              <label for="expIncludeSvg">Include traced SVG in ZIP</label>
+              <input id="expIncludeSvg" type="checkbox" checked>
+            </div>
+            <div class="ctrl-row inline">
+              <label for="expIncludeSwatches">Include all 3 texture swatches</label>
+              <input id="expIncludeSwatches" type="checkbox" checked>
+            </div>
+            <button type="button" class="chip-btn primary" id="btnPanelZip">Download Assets Bundle ZIP</button>
+            <p class="cfg-note">Packages local assets + scaffold only (not a standalone runnable MindAR player; runtime &amp; <code>.mind</code> compile remain separate). No remote publish or email.</p>
+          </div>
+        </details>
+      </div>
+    </aside>
+
+    <!-- Floating Compact Workshop Lesson Card (Learning point + Try-it + Progress) -->
+    <section class="lesson-card" id="lessonCard" aria-label="Workshop step lesson">
+      <div class="lesson-head">
+        <span class="lesson-kicker" id="lessonKicker">STEP 01 · ARTWORK</span>
+        <div class="lesson-dots" id="lessonDots" aria-label="Workshop progress"></div>
+        <button type="button" class="lesson-toggle" id="btnLessonToggle" aria-expanded="true" title="Minimize or expand lesson card">−</button>
+      </div>
+      <div class="lesson-body" id="lessonBody">
+        <p class="lesson-point" id="lessonPoint"></p>
+        <p class="lesson-try"><strong>Try it:</strong> <span id="lessonTry"></span></p>
+        <button type="button" class="lesson-action" id="btnLessonAction">Try this activity</button>
+        <div class="lesson-foot">
+          <span class="lesson-prog" id="lessonProg">0/6 DONE</span>
+          <button type="button" class="lesson-next" id="btnLessonNext">Next Step →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Floating bottom micro status & help strips -->
+    <footer class="bottom-chrome" aria-label="Studio telemetry and shortcuts">
+      <p class="micro-strip" id="statusStrip" data-state="ok">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="statusText">01 / 06 · ARTWORK · MINDAR IMAGE ONLY</span>
+      </p>
+      <p class="micro-strip help-strip" id="helpStrip">
+        DRAG ART TO IMPORT · [←/→] STEP · [S] PANEL · [M] MENU
+      </p>
+    </footer>
+
+    <!-- Modal Route & Workshop Tools Menu -->
+    <div class="modal-backdrop" id="toolsModal" hidden role="dialog" aria-modal="true" aria-labelledby="toolsModalTitle">
+      <div class="modal-card">
+        <h2 id="toolsModalTitle">Workshop lessons</h2>
+        <ol>
+          <li><a href="#stage-1" data-jump="1">01 Artwork</a> — Import drawing, poster, photo, or SVG; set print width and tone.</li>
+          <li><a href="#stage-2" data-jump="2">02 Outline Trace</a> — Flood-clear paper edge and trace multi-color SVG within budget.</li>
+          <li><a href="#stage-3" data-jump="3">03 Texture Swatches</a> — Build up to 3 deterministic repeatable PNG surface swatches.</li>
+          <li><a href="#stage-4" data-jump="4">04 Extrude 3D</a> — Merge paths by fill color into WebGL 3D meshes and export GLB.</li>
+          <li><a href="#stage-5" data-jump="5">05 MindAR Target</a> — Inspect feature keypoints, preview 3D anchor, attach <code>.mind</code> target.</li>
+          <li><a href="#stage-6" data-jump="6">06 Local Export</a> — Download source assets. Run the live MindAR viewer separately to compile and test a target.</li>
+        </ol>
+        <p class="cfg-note">
+          Shortcuts: <code>←</code> / <code>→</code> step · <code>S</code> panel · <code>M</code> menu · <code>Space</code> toggle 3D auto-rotate · <code>Esc</code> close.
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="cmd-btn accent" id="btnMenuClose">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local vendored classic scripts (no npm install, no CDN) -->
+  <script src="./vendor/imagetracer_v1.2.6.js"></script>
+  <script src="./vendor/jszip.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="768" viewBox="0 0 768 768">
+  <title>HI! marker lettering sample</title>
+  <rect width="768" height="768" fill="#f4f3ee"/>
+  <g fill="none" stroke="#171714" stroke-linecap="round" stroke-linejoin="round" stroke-width="56">
+    <path d="M168 251 C165 327 170 425 174 502"/>
+    <path d="M174 377 C221 373 275 386 330 383"/>
+    <path d="M330 251 C326 330 335 426 330 501"/>
+    <path d="M438 251 C442 325 434 427 440 499"/>
+    <path d="M398 251 H478 M400 500 H478"/>
+    <path d="M584 266 C591 310 582 360 584 410"/>
+  </g>
+  <circle cx="584" cy="510" r="31" fill="#ef6547"/>
+  <path d="M142 592 Q369 611 640 586" fill="none" stroke="#188c81" stroke-width="14" stroke-linecap="round"/>
+</svg>

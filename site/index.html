@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RGVXR · Stories in Motion</title>
+<meta name="description" content="A guided studio for turning drawings into image-tracked 3D experiences.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./assets/rgvxr-tokens.css">
+<link rel="stylesheet" href="./home.css">
+<script type="module" src="./home.js"></script>
+</head>
+<body class="home">
+  <header class="home-header">
+    <a class="home-brand" href="./" aria-label="RGVXR home"><span aria-hidden="true"></span> RGVXR <i>/</i> STORIES IN MOTION</a>
+    <nav aria-label="Main navigation">
+      <a href="#studio">Studio</a>
+      <a href="#history">History</a>
+      <a href="#experiences">Experiences</a>
+    </nav>
+  </header>
+
+  <main class="home-main">
+    <section class="guide-intro" aria-labelledby="guide-title">
+      <h1 id="guide-title">Make a drawing move.</h1>
+      <p>Start with artwork. Follow the steps to trace it, add texture and depth, then prepare an image target.</p>
+    </section>
+
+    <section class="studio-section" id="studio" aria-labelledby="studio-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="studio-title">The studio, step by step</h2>
+        </div>
+        <p>Each step opens the same studio and takes you to that part of the process.</p>
+      </div>
+      <div class="studio-grid">
+        <ol class="stage-list" id="stageList" aria-label="Studio steps"></ol>
+        <aside class="history-panel" id="history" aria-labelledby="history-title">
+          <div class="history-head">
+            <h2 id="history-title">Your history</h2>
+            <button class="text-button" id="clearHistory" type="button" hidden>Clear</button>
+          </div>
+          <div id="historyContent" aria-live="polite"></div>
+          <a class="history-continue" id="continueButton" href="arte101/#stage-1"><span class="continue-label">Start the studio</span><span aria-hidden="true">→</span></a>
+        </aside>
+      </div>
+      <p class="storage-note">History stays in this browser profile. It does not sync across devices.</p>
+    </section>
+
+    <section class="experiences-section" id="experiences" aria-labelledby="experiences-title">
+      <div class="experiences-title">
+        <h2 id="experiences-title">Experiences</h2>
+        <span class="status-tag">PUBLISHING SETUP PENDING</span>
+      </div>
+      <p>Experience upload and share hosting are not available yet. Download an Assets Bundle to share the project files.</p>
+      <a class="inline-link" href="arte101/#stage-1">Start a new project <span aria-hidden="true">→</span></a>
+    </section>
+  </main>
+
+  <footer class="home-footer">
+    <span>RGVXR · STORIES IN MOTION</span>
+    <span>Make an image. Give it depth. Share the result.</span>
+  </footer>
+</body>
+</html>
