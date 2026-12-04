@@ -11,6 +11,13 @@ export const FALLBACK_BUDGET = Object.freeze({
   max_vertices: 100000,
   curve_segments: 8,
   max_glb_mb: 2,
+  max_ar_project_mb: 25,
+  max_ar_storage_mb: 50,
+  max_animated_media_mb: 12,
+  max_animated_media_edge_px: 1536,
+  max_ar_zip_mb: 25,
+  max_image_edge_px: 4096,
+  max_image_pixels: 4194304,
   trace: {
     default_colors: 3,
     simplify: 3,
@@ -70,12 +77,108 @@ export function loadImageFromUrl(url) {
   });
 }
 
-export function loadImageFromFile(file) {
+async function readImageDimensions(file) {
+  if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '')) {
+    const documentXml = new DOMParser().parseFromString(await file.text(), 'image/svg+xml');
+    if (documentXml.querySelector('parsererror')) throw new Error('The SVG file is malformed.');
+    const svg = documentXml.documentElement;
+    const cssPixels = (value, fallback) => {
+      const match = String(value || '').trim().match(/^([\d.]+)\s*(px|in|cm|mm|pt|pc)?$/i);
+      if (!match) return fallback;
+      const number = Number(match[1]);
+      const factor = { in:96, cm:96 / 2.54, mm:96 / 25.4, pt:96 / 72, pc:16 }[(match[2] || 'px').toLowerCase()] || 1;
+      return number * factor;
+    };
+    const viewBox = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+    const width = cssPixels(svg.getAttribute('width'), viewBox.length === 4 ? viewBox[2] : 300);
+    const height = cssPixels(svg.getAttribute('height'), viewBox.length === 4 ? viewBox[3] : 150);
+    const viewWidth = viewBox.length === 4 ? viewBox[2] : width;
+    const viewHeight = viewBox.length === 4 ? viewBox[3] : height;
+    if (width > 0 && height > 0 && viewWidth > 0 && viewHeight > 0) {
+      return { width, height, viewWidth, viewHeight, svg: true };
+    }
+    throw new Error('The SVG needs positive dimensions or a positive viewBox.');
+  }
+
+  const bytes = new Uint8Array(await file.slice(0, Math.min(file.size, 2 * 1024 * 1024)).arrayBuffer());
+  const ascii = (start, length) => String.fromCharCode(...bytes.subarray(start, start + length));
+  const u16be = (offset) => (bytes[offset] << 8) | bytes[offset + 1];
+  const u16le = (offset) => bytes[offset] | (bytes[offset + 1] << 8);
+  const u24le = (offset) => bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16);
+  const u32be = (offset) => ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+
+  if (ascii(0, 8) === '\x89PNG\r\n\x1a\n' && bytes.length >= 24) {
+    return { width: u32be(16), height: u32be(20) };
+  }
+  if (/^GIF8[79]a$/.test(ascii(0, 6)) && bytes.length >= 10) {
+    return { width: u16le(6), height: u16le(8) };
+  }
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+      const kind = ascii(offset, 4);
+      const size = (bytes[offset + 4] | (bytes[offset + 5] << 8) | (bytes[offset + 6] << 16) | (bytes[offset + 7] << 24)) >>> 0;
+      const data = offset + 8;
+      const next = data + size + (size & 1);
+      if (!Number.isSafeInteger(size) || next <= offset) {
+        throw new Error('The WebP header contains an invalid chunk size.');
+      }
+      if (kind === 'VP8X' && size >= 10 && data + 10 <= bytes.length) return { width: u24le(data + 4) + 1, height: u24le(data + 7) + 1 };
+      if (kind === 'VP8L' && size >= 5 && data + 5 <= bytes.length && bytes[data] === 0x2f) {
+        const b0 = bytes[data + 1], b1 = bytes[data + 2], b2 = bytes[data + 3], b3 = bytes[data + 4];
+        return { width: 1 + b0 + ((b1 & 0x3f) << 8), height: 1 + ((b1 & 0xc0) >> 6) + (b2 << 2) + ((b3 & 0x0f) << 10) };
+      }
+      if (kind === 'VP8 ' && size >= 10 && data + 10 <= bytes.length && bytes[data + 3] === 0x9d && bytes[data + 4] === 0x01 && bytes[data + 5] === 0x2a) {
+        return { width: u16le(data + 6) & 0x3fff, height: u16le(data + 8) & 0x3fff };
+      }
+      if (next > bytes.length) throw new Error('The WebP header ends before its dimensions.');
+      offset = next;
+    }
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 4 <= bytes.length) {
+      if (bytes[offset] !== 0xff) { offset++; continue; }
+      while (bytes[offset] === 0xff) offset++;
+      const marker = bytes[offset++];
+      if (marker === 0xd9 || marker === 0xda) break;
+      const length = u16be(offset);
+      if (length < 2 || offset + length > bytes.length) break;
+      if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) {
+        return { height: u16be(offset + 3), width: u16be(offset + 5) };
+      }
+      offset += length;
+    }
+  }
+  throw new Error('Could not read image dimensions. Use PNG, JPG, WebP, or SVG.');
+}
+
+export async function loadImageFromFile(file, limits = {}) {
+  const maxBytes = (limits.maxBytes || 25) * 1024 * 1024;
+  const maxEdge = limits.maxEdge || FALLBACK_BUDGET.max_image_edge_px;
+  const maxPixels = limits.maxPixels || FALLBACK_BUDGET.max_image_pixels;
+  if (file.size > maxBytes) throw new Error(`Images must be smaller than ${(maxBytes / (1024 * 1024)).toFixed(0)} MB.`);
+  const dimensions = await readImageDimensions(file);
+  const { width, height } = dimensions;
+  const measuredWidths = [width, dimensions.viewWidth].filter(Number.isFinite);
+  const measuredHeights = [height, dimensions.viewHeight].filter(Number.isFinite);
+  if (!width || !height || Math.max(...measuredWidths) > maxEdge || Math.max(...measuredHeights) > maxEdge
+    || Math.max(...measuredWidths) * Math.max(...measuredHeights) > maxPixels) {
+    throw new Error(`Images must stay within ${maxEdge} pixels per edge and ${maxPixels.toLocaleString()} total pixels.`);
+  }
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
+      const dimensionsMatch = dimensions.svg
+        ? img.naturalWidth <= maxEdge && img.naturalHeight <= maxEdge && img.naturalWidth * img.naturalHeight <= maxPixels
+        : (img.naturalWidth === width && img.naturalHeight === height)
+          || (img.naturalWidth === height && img.naturalHeight === width);
+      if (!dimensionsMatch) {
+        reject(new Error('The decoded image dimensions do not match its file header.'));
+        return;
+      }
       resolve(img);
     };
     img.onerror = () => {
@@ -118,6 +221,21 @@ export function buildPreparedArtworkCanvas(source, opts) {
   ctx.restore();
   ctx.filter = 'none';
   return c;
+}
+
+/**
+ * Flattens transparent artwork onto the same white paper used by print.
+ * MindAR reads grayscale RGB data and does not use alpha as a paper color.
+ */
+export function buildMindArTargetCanvas(preparedCanvas) {
+  const target = document.createElement('canvas');
+  target.width = preparedCanvas.width;
+  target.height = preparedCanvas.height;
+  const ctx = target.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, target.width, target.height);
+  ctx.drawImage(preparedCanvas, 0, 0);
+  return target;
 }
 
 /** Draws stage 01 artwork preview with optional print quiet-margin guides. */

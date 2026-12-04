@@ -11,6 +11,21 @@ export function sanitizeSlug(raw) {
   return clean || 'arte101-mindar-piece';
 }
 
+function animatedMediaExtension(file) {
+  const named = file?.name?.match(/\.(gif|mp4|webm|mov|m4v|ogg|ogv)$/i)?.[1]?.toLowerCase();
+  if (named) return named;
+  const mimeExtensions = {
+    'image/gif':'gif',
+    'video/mp4':'mp4',
+    'video/webm':'webm',
+    'video/quicktime':'mov',
+    'video/x-m4v':'m4v',
+    'video/ogg':'ogv',
+    'audio/ogg':'ogg',
+  };
+  return mimeExtensions[file?.type] || null;
+}
+
 export function triggerBlobDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -42,7 +57,7 @@ export function canvasToPngBlob(canvas) {
 
 export function buildProjectManifest(ctx) {
   const { settings, budget, traceInfo, stats3d, mindAnalysis, mindFile, animatedMedia, layerTextureAssignments = {}, layerVisibility = {}, layers = [] } = ctx;
-  const mediaExtension = animatedMedia?.file?.name?.match(/\.(gif|mp4|webm|mov|m4v)$/i)?.[1]?.toLowerCase();
+  const mediaExtension = animatedMediaExtension(animatedMedia?.file);
   return {
     schema: 'rgvxr.arte101.mindar.v1',
     createdAt: new Date().toISOString(),
@@ -191,37 +206,51 @@ export async function exportLocalZipBundle(ctx) {
   if (typeof window.JSZip === 'undefined') {
     throw new Error('Local JSZip library failed to load.');
   }
-  const { preparedCanvas, swatchCanvases, tracedSvg, glbBuffer, mindFile, settings, animatedMedia } = ctx;
+  const { preparedCanvas, swatchCanvases, tracedSvg, glbBuffer, mindFile, settings, animatedMedia, budget } = ctx;
   const manifest = buildProjectManifest(ctx);
   const slug = manifest.slug;
   const zip = new window.JSZip();
   const root = zip.folder(slug);
+  const maxZipBytes = (budget?.max_ar_zip_mb || 25) * 1024 * 1024;
+  let uncompressedBytes = 0;
+  const addFile = (folder, name, data) => {
+    const bytes = data instanceof Blob
+      ? data.size
+      : typeof data === 'string'
+        ? new TextEncoder().encode(data).byteLength
+        : data?.byteLength || 0;
+    uncompressedBytes += bytes;
+    if (uncompressedBytes + 64 * 1024 > maxZipBytes) {
+      throw new Error(`Project files exceed the ${budget?.max_ar_zip_mb || 25} MB ZIP limit. Reduce media or texture sizes.`);
+    }
+    folder.file(name, data);
+  };
 
-  root.file('project.json', JSON.stringify(manifest, null, 2));
-  root.file('index.html', buildMindArPlayerScaffold(manifest));
-  root.file('README.txt', buildReadmeTxt(manifest));
+  addFile(root, 'project.json', JSON.stringify(manifest, null, 2));
+  addFile(root, 'index.html', buildMindArPlayerScaffold(manifest));
+  addFile(root, 'README.txt', buildReadmeTxt(manifest));
 
   const assets = root.folder('assets');
   const artBlob = await canvasToPngBlob(preparedCanvas);
-  assets.file('artwork.png', artBlob);
+  addFile(assets, 'artwork.png', artBlob);
 
   if (settings.expIncludeSvg && tracedSvg) {
-    assets.file('traced.svg', tracedSvg);
+    addFile(assets, 'traced.svg', tracedSvg);
   }
   if (glbBuffer) {
-    assets.file('model.glb', glbBuffer);
+    addFile(assets, 'model.glb', glbBuffer);
   }
   if (settings.expIncludeSwatches && Array.isArray(swatchCanvases)) {
     for (let i = 0; i < swatchCanvases.length; i++) {
       const blob = await canvasToPngBlob(swatchCanvases[i]);
-      assets.file(`swatch-${i + 1}.png`, blob);
+      addFile(assets, `swatch-${i + 1}.png`, blob);
     }
   }
   if (manifest.textures.animatedMedia && animatedMedia?.file) {
-    assets.file(`animated-texture.${manifest.textures.animatedMedia.path.split('.').pop()}`, animatedMedia.file);
+    addFile(assets, `animated-texture.${manifest.textures.animatedMedia.path.split('.').pop()}`, animatedMedia.file);
   }
   if (mindFile && mindFile.buffer) {
-    assets.file('targets.mind', mindFile.buffer);
+    addFile(assets, 'targets.mind', mindFile.buffer);
   }
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });

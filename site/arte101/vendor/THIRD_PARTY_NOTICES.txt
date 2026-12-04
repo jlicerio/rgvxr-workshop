@@ -10,12 +10,22 @@ Third-party browser libraries copied from existing local workshop dependencies (
 
 - jszip.min.js
   Source: ../extrude/source/node_modules/jszip/dist/jszip.min.js (jszip 3.10.2)
-  License: MIT / GPLv3 dual-licensed (used under MIT)
+  License: MIT / GPLv3 dual-licensed (used under MIT; full upstream notice in licenses/jszip-LICENSE.markdown)
+  Bundles pako under MIT; full upstream notice in licenses/pako-LICENSE.
 
 - MindAR image compiler and tracking runtime, dist files
   Source: mind-ar 1.2.5 (official npm package from hiukim/mind-ar-js).
   License: MIT
+  Local patch: propagate compiler errors and terminate compile workers after completion or failure.
 
 - three-r160 module and SVG / CSS3D helpers
   Source: three 0.160.0 official npm package.
   License: MIT
+
+- GLTFLoader.js, BufferGeometryUtils.js, SkeletonUtils.js
+  Source: ../extrude/source/node_modules/three/examples/jsm/ (three 0.186.1).
+  GLTFLoader resolves the camera viewer's mapped Three.js 0.160.0 runtime.
+  License: MIT
+
+Full MIT license text for Three.js 0.186.1 is in licenses/three-0.186.1-LICENSE.
+The Three.js 0.160.0 and MindAR license texts are next to their respective vendor folders.

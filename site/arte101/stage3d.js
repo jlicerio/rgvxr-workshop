@@ -49,6 +49,10 @@ function resolveSvgPaint(style, defaultColor = '#111111') {
   return { color, opacity: opacity * alpha };
 }
 
+function opacityKey(value) {
+  return Number(value).toPrecision(8);
+}
+
 function planMergedMeshes(shapesWithColor, stepZ = 0, layerMode = 'color') {
   const groups = new Map();
   const order = [];
@@ -56,8 +60,8 @@ function planMergedMeshes(shapesWithColor, stepZ = 0, layerMode = 'color') {
     const hex = item.color.getHexString();
     const shapeKey = `${item.pathIndex ?? 0}-${item.shapeIndex ?? 0}`;
     const key = layerMode === 'shape'
-      ? `shape-${shapeKey}|${hex}|${item.opacity.toFixed(2)}`
-      : `${hex}|${item.opacity.toFixed(2)}`;
+      ? `shape-${shapeKey}|${hex}|${opacityKey(item.opacity)}`
+      : `${hex}|${opacityKey(item.opacity)}`;
     let g = groups.get(key);
     if (!g) {
       g = { key, colorHex: hex, color: item.color, opacity: item.opacity, shapes: [], shapeKey };
@@ -72,8 +76,8 @@ function planMergedMeshes(shapesWithColor, stepZ = 0, layerMode = 'color') {
     return {
       ...g,
       id: layerMode === 'shape'
-        ? `shape-${g.shapeKey}-${g.colorHex}-${g.opacity.toFixed(2)}`
-        : `${g.colorHex}-${g.opacity.toFixed(2)}`,
+        ? `shape-${g.shapeKey}-${g.colorHex}-${opacityKey(g.opacity)}`
+        : `${g.colorHex}-${opacityKey(g.opacity)}`,
       name: layerMode === 'shape' ? `Path ${pathIndex + 1} · Shape ${shapeIndex + 1}` : `Color ${idx + 1}`,
       layerIndex: idx,
       zOffset: idx * stepZ + idx * PLATE_SEPARATION,
@@ -373,6 +377,7 @@ export class StudioStage3D {
   }
 
   rebuildFromSvg(svgText, opts) {
+    this.arFrameMap = null;
     // Clean old meshes
     while (this.modelRoot.children.length > 0) {
       const child = this.modelRoot.children[0];
@@ -390,6 +395,8 @@ export class StudioStage3D {
     }
 
     const parsed = this.svgLoader.parse(svgText);
+    const svgDocument = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+    const viewBox = (svgDocument.documentElement.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
     const shapesWithColor = [];
     for (let pathIndex = 0; pathIndex < parsed.paths.length; pathIndex++) {
       const path = parsed.paths[pathIndex];
@@ -450,6 +457,9 @@ export class StudioStage3D {
     combinedBox.getCenter(center);
     const maxXY = Math.max(1, size.x, size.y);
     const normScale = 1.35 / maxXY;
+    this.arFrameMap = viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0
+      ? { minX:viewBox[0], minY:viewBox[1], width:viewBox[2], height:viewBox[3], centerX:center.x, centerY:center.y, normScale }
+      : null;
 
     let totalVerts = 0;
     let totalTris = 0;
@@ -546,8 +556,13 @@ export class StudioStage3D {
     this.fitCamera();
   }
 
-  async exportGlbArrayBuffer() {
+  async exportGlbArrayBuffer({ neutralRoot = false } = {}) {
     const snapshots = [];
+    const rootTransform = neutralRoot ? {
+      position: this.modelRoot.position.clone(),
+      quaternion: this.modelRoot.quaternion.clone(),
+      scale: this.modelRoot.scale.clone(),
+    } : null;
     if (this.animatedTexture && this.animatedMedia?.element) {
       const media = this.animatedMedia;
       const source = media.kind === 'video' ? media.element : media.canvas;
@@ -568,6 +583,11 @@ export class StudioStage3D {
         }
       }
       snapshots.push({ texture: snapshot });
+    }
+    if (neutralRoot) {
+      this.modelRoot.position.set(0, 0, 0);
+      this.modelRoot.quaternion.identity();
+      this.modelRoot.scale.set(1, 1, 1);
     }
     try {
       return await new Promise((resolve, reject) => {
@@ -594,7 +614,16 @@ export class StudioStage3D {
           item.texture.dispose();
         }
       }
+      if (rootTransform) {
+        this.modelRoot.position.copy(rootTransform.position);
+        this.modelRoot.quaternion.copy(rootTransform.quaternion);
+        this.modelRoot.scale.copy(rootTransform.scale);
+      }
     }
+  }
+
+  getArFrameMap() {
+    return this.arFrameMap ? { ...this.arFrameMap } : null;
   }
 
   capturePngDataUrl() {

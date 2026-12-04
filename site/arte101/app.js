@@ -6,6 +6,7 @@ import {
   FALLBACK_BUDGET,
   analyzeMindArTarget,
   buildPreparedArtworkCanvas,
+  buildMindArTargetCanvas,
   loadImageFromFile,
   loadImageFromUrl,
   loadPipelineBudget,
@@ -29,6 +30,7 @@ import {
   readStudioHistory,
   STUDIO_STAGES,
 } from './studio-history.js';
+import { clearArExperiences, saveArExperience, validateMindTarget } from './project-handoff.js';
 
 const STORAGE_KEY = 'rgvxr.arte101.studio.v6';
 const STAGE_NAMES = ['Artwork', 'Outline Trace', 'Texture Swatches', 'Extrude 3D', 'MindAR Target', 'Local Export'];
@@ -55,13 +57,13 @@ const STAGE_LESSONS = [
   },
   {
     point: 'MindAR compiles a printed image into a target, then tracks the matching print through the camera.',
-    tryIt: 'Open the live test. Compile the sample poster, then start the camera and scan its print.',
-    actionLabel: 'Open live MindAR test',
+    tryIt: 'Send this poster and 3D model to the live camera viewer, then scan the same printed artwork.',
+    actionLabel: 'Open this project in AR',
   },
   {
-    point: 'The offline ZIP holds the model and artwork. The live viewer compiles its image target in the browser.',
-    tryIt: 'Download the Assets Bundle ZIP. Then open the live viewer to compile and track the printed target.',
-    actionLabel: 'Download assets bundle',
+    point: 'The camera viewer compiles the poster and loads the model from this browser profile.',
+    tryIt: 'Open your project in AR. Download the assets ZIP when you need a separate copy.',
+    actionLabel: 'Open this project in AR',
   },
 ];
 
@@ -108,7 +110,7 @@ const DEFAULT_SETTINGS = {
   extGrid: true,
 
   mindView: 'anchor',
-  mindScale: 0.78,
+  mindScale: 1,
   mindOffsetZ: 0.16,
   mindTiltX: 0,
   mindCycleSec: 2.5,
@@ -204,7 +206,6 @@ const state = {
   artworkName: 'arte101-hi-lettering.svg',
   artworkSource: null, // HTMLImageElement or HTMLCanvasElement
   preparedCanvas: null,
-  directSvgText: null, // non-null if user imported an SVG directly
 
   traceInfo: { svg: '', pathCount: 0, colors: [], width: 0, height: 0 },
   mindAnalysis: null,
@@ -219,6 +220,7 @@ const state = {
   drawing: false,
   drawCanvas: null,
   completedStages: new Set(),
+  arProjectId: '',
 };
 
 let traceTimer = 0;
@@ -436,30 +438,20 @@ function rebuildPreparedArtwork() {
 }
 
 function runTraceNow() {
-  if (state.directSvgText) {
-    const pathCount = (state.directSvgText.match(/<path\b/gi) || []).length;
-    state.traceInfo = {
-      svg: state.directSvgText,
-      pathCount,
-      colors: [],
-      width: state.preparedCanvas?.width || 512,
-      height: state.preparedCanvas?.height || 512,
-    };
-  } else if (state.preparedCanvas) {
-    try {
-      state.traceInfo = traceArtworkCanvasToSvg(state.preparedCanvas, {
-        colors: state.settings.traceColors,
-        maxPx: state.settings.traceMaxPx,
-        simplify: state.settings.traceSimplify,
-        speckle: state.settings.traceSpeckle,
-        bgTolerance: state.settings.traceBgTol,
-        precision: state.settings.tracePrecision,
-        clearBg: state.settings.traceClearBg,
-      });
-    } catch (err) {
-      showAlert(`Trace error: ${err.message}`);
-      return;
-    }
+  if (!state.preparedCanvas) return false;
+  try {
+    state.traceInfo = traceArtworkCanvasToSvg(state.preparedCanvas, {
+      colors: state.settings.traceColors,
+      maxPx: state.settings.traceMaxPx,
+      simplify: state.settings.traceSimplify,
+      speckle: state.settings.traceSpeckle,
+      bgTolerance: state.settings.traceBgTol,
+      precision: state.settings.tracePrecision,
+      clearBg: state.settings.traceClearBg,
+    });
+  } catch (err) {
+    showAlert(`Trace error: ${err.message}`);
+    return false;
   }
 
   dom.svgStage.innerHTML = state.traceInfo.svg || '';
@@ -481,6 +473,7 @@ function runTraceNow() {
   refreshExportSummary();
   renderActiveStage();
   if (state.stage === 2 && state.traceInfo.pathCount > 0) completeLessonActivity(2);
+  return true;
 }
 
 function scheduleTrace() {
@@ -791,8 +784,9 @@ function updateLessonCard() {
   dom.lessonKicker.textContent = `STEP ${String(state.stage).padStart(2, '0')} · ${stageInfo.title.toUpperCase()}`;
   dom.lessonPoint.textContent = lesson.point;
   dom.lessonTry.textContent = lesson.tryIt;
-  dom.btnLessonAction.textContent = state.completedStages.has(state.stage) ? 'Activity complete ✓' : lesson.actionLabel;
-  dom.btnLessonAction.disabled = state.completedStages.has(state.stage);
+  const repeatable = state.stage === 5 || state.stage === 6;
+  dom.btnLessonAction.textContent = state.completedStages.has(state.stage) && !repeatable ? 'Activity complete ✓' : lesson.actionLabel;
+  dom.btnLessonAction.disabled = state.completedStages.has(state.stage) && !repeatable;
   const nextStage = state.stage >= STUDIO_STAGES.length ? STUDIO_STAGES[0] : STUDIO_STAGES[state.stage];
   dom.btnLessonNext.textContent = state.stage >= STUDIO_STAGES.length
     ? `Back to 01 ${nextStage.title} ↺`
@@ -838,12 +832,93 @@ function runLessonActivity() {
       break;
     }
     case 5:
-      window.open(new URL('./live-ar.html', location.href).href, '_blank', 'noopener,noreferrer');
-      break;
     case 6:
-      doExportZip();
+      openProjectInAr();
       break;
   }
+}
+
+function openProjectInAr() {
+  const buttons = [dom.btnLessonAction, document.getElementById('btnOpenArFromPanel')];
+  const viewerWindow = window.open('about:blank', '_blank');
+  if (!viewerWindow) {
+    showAlert('Allow a new tab for this AR project, then try again.');
+    return;
+  }
+  viewerWindow.document.title = 'Preparing your AR project';
+  viewerWindow.document.body.textContent = 'Preparing your artwork, model, and textures…';
+  const wasInert = document.body.inert;
+  document.body.inert = true;
+  document.body.setAttribute('aria-busy', 'true');
+  buttons.forEach((button) => { if (button) button.disabled = true; });
+  (async () => {
+    try {
+      clearTimeout(traceTimer);
+      if (!runTraceNow() || !state.traceInfo.svg) throw new Error('Trace the poster before opening AR.');
+      const s3d = ensureStage3D();
+      if (!s3d || state.stats3d.meshes === 0) throw new Error('Create the 3D extrusion before opening AR.');
+      if (!s3d.layers?.some((layer) => layer.mesh.visible)) {
+        throw new Error('Show at least one artwork layer before opening AR.');
+      }
+      const arFrameMap = s3d.getArFrameMap();
+      if (!arFrameMap) throw new Error('The traced outline has no valid poster frame. Trace the artwork again.');
+      if (state.stats3d.meshes > state.budget.max_meshes || state.stats3d.vertices > state.budget.max_vertices) {
+        throw new Error('The 3D model exceeds the mesh or vertex budget. Reduce trace detail before opening AR.');
+      }
+      const [artwork, swatches] = await Promise.all([
+        canvasToPngBlob(buildMindArTargetCanvas(state.preparedCanvas)),
+        Promise.all(state.swatchCanvases.map(canvasToPngBlob)),
+      ]);
+      const projectLimit = state.budget.max_ar_project_mb * 1024 * 1024;
+      const projectedBaseBytes = artwork.size + swatches.reduce((sum, blob) => sum + blob.size, 0)
+        + new TextEncoder().encode(state.traceInfo.svg).byteLength
+        + (state.mindFile?.size || 0)
+        + (state.animatedMedia?.file?.size || 0)
+        + (state.stats3d.meshes > 0 ? state.budget.max_glb_mb * 1024 * 1024 : 0)
+        + 64 * 1024;
+      if (projectedBaseBytes > projectLimit) {
+        throw new Error(`The artwork, textures, and media need ${state.budget.max_ar_project_mb} MB or less before model export. Reduce media size.`);
+      }
+      const glbBuffer = state.stats3d.meshes > 0
+        ? await s3d.exportGlbArrayBuffer({ neutralRoot: true })
+        : new ArrayBuffer(0);
+      if (glbBuffer.byteLength > state.budget.max_glb_mb * 1024 * 1024) {
+        throw new Error(`The 3D model exceeds the ${state.budget.max_glb_mb} MB browser handoff limit.`);
+      }
+      const effectiveLayerTextureAssignments = Object.fromEntries(
+        (s3d.layers || []).map((layer) => [layer.id, state.layerTextureAssignments[layer.id] ?? state.settings.extTexMode]),
+      );
+      const id = await saveArExperience({
+        title: String(state.settings.expTitle || 'ARTE 101 project').slice(0, 80),
+        artwork,
+        tracedSvg: state.traceInfo.svg,
+        model: new Blob([glbBuffer], { type: 'model/gltf-binary' }),
+        mindTarget: state.mindFile?.buffer || null,
+        mindTargetName: state.mindFile?.name || '',
+        swatches,
+        animatedMedia: state.animatedMedia?.file || null,
+        layerTextureAssignments: effectiveLayerTextureAssignments,
+        settings: { ...state.settings },
+        printWidthMm: Number(state.settings.artWidthMm),
+        arFrameMap,
+      }, state.budget.max_ar_project_mb * 1024 * 1024, state.budget.max_ar_storage_mb * 1024 * 1024, state.arProjectId);
+      state.arProjectId = id;
+      saveSettingsToStorage();
+      const url = new URL('./live-ar.html', location.href);
+      url.searchParams.set('project', id);
+      document.getElementById('expLaunchUrl').value = url.href;
+      refreshExportSummary();
+      completeLessonActivity(state.stage);
+      viewerWindow.location.replace(url.href);
+    } catch (error) {
+      viewerWindow.close();
+      showAlert(error.message || 'Could not prepare this project for AR.');
+    } finally {
+      document.body.inert = wasInert;
+      document.body.removeAttribute('aria-busy');
+      buttons.forEach((button) => { if (button) button.disabled = false; });
+    }
+  })();
 }
 
 function setStage(nextStage) {
@@ -882,15 +957,34 @@ function setMenuOpen(open) {
 
 /* ---- Artwork & Sample Import ---- */
 
+function resetDrawPad() {
+  state.drawCanvas = null;
+  state.drawMode = false;
+  const drawButton = document.getElementById('btnDrawMode');
+  const clearButton = document.getElementById('btnClearDraw');
+  if (drawButton) {
+    drawButton.setAttribute('aria-pressed', 'false');
+    drawButton.classList.remove('active');
+    drawButton.textContent = 'Draw Pad: Off';
+  }
+  if (clearButton) clearButton.disabled = true;
+}
+
 async function loadSample(kind, markActivity = true) {
   hideAlert();
-  state.directSvgText = null;
   document.querySelectorAll('[data-sample]').forEach((b) => {
     b.classList.toggle('active', b.dataset.sample === kind);
   });
   try {
-    state.artworkSource = await loadImageFromUrl('./assets/arte101-hi-lettering.svg');
+    const artworkSource = await loadImageFromUrl('./assets/arte101-hi-lettering.svg');
+    resetDrawPad();
+    state.artworkSource = artworkSource;
     state.artworkName = 'arte101-hi-lettering.svg';
+    if (markActivity) {
+      state.arProjectId = '';
+      state.layerTextureAssignments = {};
+      state.layerVisibility = {};
+    }
     rebuildPreparedArtwork();
     runTraceNow();
     if (markActivity && state.stage === 1) completeLessonActivity(1);
@@ -907,19 +1001,36 @@ async function handleArtworkFile(file) {
     await handleMindFile(file);
     return;
   }
-  document.querySelectorAll('[data-sample]').forEach((b) => b.classList.remove('active'));
+  const maxProjectBytes = state.budget.max_ar_project_mb * 1024 * 1024;
+  if (file.size > maxProjectBytes) {
+    showAlert(`Choose artwork smaller than ${state.budget.max_ar_project_mb} MB.`);
+    return;
+  }
   try {
+    let artworkSource;
     if (file.type === 'image/svg+xml' || name.toLowerCase().endsWith('.svg')) {
       const svgText = await file.text();
       if (!svgText.includes('<svg')) throw new Error('File does not contain valid SVG markup.');
-      state.directSvgText = svgText;
       const svgBlob = new Blob([svgText], { type: 'image/svg+xml' });
-      state.artworkSource = await loadImageFromFile(new File([svgBlob], name, { type: 'image/svg+xml' }));
+      artworkSource = await loadImageFromFile(new File([svgBlob], name, { type: 'image/svg+xml' }), {
+        maxBytes: state.budget.max_ar_project_mb,
+        maxEdge: state.budget.max_image_edge_px,
+        maxPixels: state.budget.max_image_pixels,
+      });
     } else {
-      state.directSvgText = null;
-      state.artworkSource = await loadImageFromFile(file);
+      artworkSource = await loadImageFromFile(file, {
+        maxBytes: state.budget.max_ar_project_mb,
+        maxEdge: state.budget.max_image_edge_px,
+        maxPixels: state.budget.max_image_pixels,
+      });
     }
+    resetDrawPad();
+    state.artworkSource = artworkSource;
     state.artworkName = name;
+    state.arProjectId = '';
+    state.layerTextureAssignments = {};
+    state.layerVisibility = {};
+    document.querySelectorAll('[data-sample]').forEach((b) => b.classList.remove('active'));
     rebuildPreparedArtwork();
     runTraceNow();
     if (state.stage === 1) completeLessonActivity(1);
@@ -931,10 +1042,23 @@ async function handleArtworkFile(file) {
 async function handleMindFile(file) {
   if (!file) return;
   try {
+    const maxTargetBytes = state.budget.max_ar_project_mb * 1024 * 1024;
+    if (file.size > maxTargetBytes) {
+      throw new Error(`Choose a .mind target smaller than ${state.budget.max_ar_project_mb} MB.`);
+    }
     const buffer = await file.arrayBuffer();
     if (buffer.byteLength === 0) throw new Error('The selected .mind file is empty.');
+    validateMindTarget(buffer);
     state.mindFile = { name: file.name, size: buffer.byteLength, buffer };
-    dom.mindCompilerStatus.innerHTML = `<strong>Attached target:</strong> <code>${file.name}</code> (${(buffer.byteLength / 1024).toFixed(1)} KB). Ready to package in local ZIP.`;
+    const label = document.createElement('strong');
+    label.textContent = 'Attached target: ';
+    const filename = document.createElement('code');
+    filename.textContent = file.name;
+    dom.mindCompilerStatus.replaceChildren(
+      label,
+      filename,
+      document.createTextNode(` (${(buffer.byteLength / 1024).toFixed(1)} KB). Ready to package in local ZIP.`),
+    );
     refreshExportSummary();
     updateStatusBar();
     showAlert(`Attached MindAR target ${file.name} (${(buffer.byteLength / 1024).toFixed(1)} KB).`, 'info');
@@ -1007,20 +1131,26 @@ async function doExportPng() {
   }
 }
 
+function assertModelBudget() {
+  if (state.stats3d.meshes > state.budget.max_meshes || state.stats3d.vertices > state.budget.max_vertices) {
+    throw new Error('The 3D model exceeds the mesh or vertex budget. Reduce trace detail before export.');
+  }
+}
+
 async function doExportGlb() {
   const s3d = ensureStage3D();
   if (!s3d) return null;
   try {
+    assertModelBudget();
     const buffer = await s3d.exportGlbArrayBuffer();
     state.lastGlbBytes = buffer.byteLength;
     const mb = buffer.byteLength / (1024 * 1024);
+    if (mb > state.budget.max_glb_mb) {
+      throw new Error(`The GLB exceeds the ${state.budget.max_glb_mb} MB budget. Reduce curve segments or depth.`);
+    }
     const slug = sanitizeSlug(state.settings.expSlug);
     triggerBlobDownload(new Blob([buffer], { type: 'model/gltf-binary' }), `${slug}.glb`);
-    if (mb > state.budget.max_glb_mb) {
-      showAlert(`Exported GLB is ${mb.toFixed(2)} MB (over ${state.budget.max_glb_mb} MB budget). Reduce curve segments or depth.`);
-    } else {
-      showAlert(`Exported ${slug}.glb (${(buffer.byteLength / 1024).toFixed(1)} KB). Animated maps use one frame in GLB.`, 'info');
-    }
+    showAlert(`Exported ${slug}.glb (${(buffer.byteLength / 1024).toFixed(1)} KB). Animated maps use one frame in GLB.`, 'info');
     return buffer;
   } catch (err) {
     showAlert(err.message);
@@ -1033,8 +1163,12 @@ async function doExportZip() {
   let glbBuffer = null;
   try {
     if (s3d && state.stats3d.meshes > 0) {
+      assertModelBudget();
       glbBuffer = await s3d.exportGlbArrayBuffer();
       state.lastGlbBytes = glbBuffer.byteLength;
+      if (glbBuffer.byteLength > state.budget.max_glb_mb * 1024 * 1024) {
+        throw new Error(`The GLB exceeds the ${state.budget.max_glb_mb} MB budget. Reduce curve segments or depth.`);
+      }
     }
     const res = await exportLocalZipBundle({
       preparedCanvas: state.preparedCanvas,
@@ -1067,11 +1201,10 @@ function bindControls() {
   const btnClearDraw = document.getElementById('btnClearDraw');
 
   function initDrawSurface() {
-    if (!state.drawCanvas) {
-      state.drawCanvas = document.createElement('canvas');
-      state.drawCanvas.width = 768;
-      state.drawCanvas.height = 768;
-    }
+    if (state.drawCanvas && state.artworkSource === state.drawCanvas) return;
+    state.drawCanvas = document.createElement('canvas');
+    state.drawCanvas.width = 768;
+    state.drawCanvas.height = 768;
     const ctx = state.drawCanvas.getContext('2d');
     ctx.fillStyle = '#f4f3ee';
     ctx.fillRect(0, 0, 768, 768);
@@ -1082,8 +1215,7 @@ function bindControls() {
       ctx.drawImage(state.artworkSource, (768 - w * scale) / 2, (768 - h * scale) / 2, w * scale, h * scale);
     }
     state.artworkSource = state.drawCanvas;
-    state.directSvgText = null;
-    state.artworkName = 'freehand-sketch.png';
+      state.artworkName = 'freehand-sketch.png';
   }
 
   btnDrawMode.addEventListener('click', () => {
@@ -1093,7 +1225,13 @@ function bindControls() {
     btnDrawMode.textContent = state.drawMode ? 'Draw Pad: ON' : 'Draw Pad: Off';
     btnClearDraw.disabled = !state.drawMode;
     if (state.drawMode) {
+      const isNewDrawCanvas = !state.drawCanvas || state.artworkSource !== state.drawCanvas;
       initDrawSurface();
+      if (isNewDrawCanvas) {
+        state.arProjectId = '';
+        state.layerTextureAssignments = {};
+        state.layerVisibility = {};
+      }
       setStage(1);
       showAlert('Draw directly on the canvas with mouse or finger; release to trace & extrude.', 'info');
     } else {
@@ -1192,6 +1330,22 @@ function bindControls() {
     setStage(1);
     setPanelOpen(false);
     setTimeout(() => window.print(), 120);
+  });
+
+  window.addEventListener('beforeprint', () => {
+    if (!state.preparedCanvas) return;
+    setStage(1);
+    setPanelOpen(false);
+    renderArtworkPreview(dom.canvas2d, buildMindArTargetCanvas(state.preparedCanvas), {
+      showGuides: false,
+      marginPct: state.settings.artMarginPct,
+      widthMm: state.settings.artWidthMm,
+    });
+    document.documentElement.style.setProperty('--target-print-width', `${Number(state.settings.artWidthMm) || 150}mm`);
+  });
+  window.addEventListener('afterprint', () => {
+    document.documentElement.style.removeProperty('--target-print-width');
+    renderActiveStage();
   });
 
   document.querySelectorAll('[data-stage]').forEach((btn) => {
@@ -1382,7 +1536,11 @@ function bindControls() {
     e.target.value = '';
     if (!file) return;
     try {
-      const img = await loadImageFromFile(file);
+      const img = await loadImageFromFile(file, {
+        maxBytes: state.budget.max_ar_project_mb,
+        maxEdge: state.budget.max_image_edge_px,
+        maxPixels: state.budget.max_image_pixels,
+      });
       state.swatches[state.activeSwatchSlot].customImage = img;
       rebuildAllSwatches();
     } catch (err) {
@@ -1394,27 +1552,54 @@ function bindControls() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const isGif = file.type === 'image/gif' || file.name.toLowerCase().endsWith('.gif');
-    const isVideo = file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
+    const mediaName = file.name.toLowerCase();
+    const isGif = file.type === 'image/gif' || mediaName.endsWith('.gif');
+    const isVideo = /\.(mp4|webm|mov|m4v|ogg|ogv)$/i.test(mediaName)
+      || ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v', 'video/ogg'].includes(file.type);
     if (!isGif && !isVideo) {
-      showAlert('Choose a GIF, MP4, WebM, or MOV file.');
+      showAlert('Choose a GIF, MP4, WebM, MOV, M4V, or OGG video file.');
       return;
     }
+    const maxMediaBytes = (state.budget.max_animated_media_mb || 16) * 1024 * 1024;
+    if (file.size > maxMediaBytes) {
+      showAlert(`Choose animated media smaller than ${state.budget.max_animated_media_mb || 16} MB.`);
+      return;
+    }
+    const checkMediaDimensions = (width, height) => {
+      const maxEdge = state.budget.max_animated_media_edge_px || 2048;
+      if (!width || !height || Math.max(width, height) > maxEdge) {
+        throw new Error(`Animated media must have a longest edge of ${maxEdge} pixels or less.`);
+      }
+    };
+    if (isGif) {
+      const header = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+      if (header.length >= 10 && String.fromCharCode(...header.slice(0, 3)) === 'GIF') {
+        const width = header[6] | (header[7] << 8);
+        const height = header[8] | (header[9] << 8);
+        try { checkMediaDimensions(width, height); } catch (err) { showAlert(err.message); return; }
+      }
+    }
     const url = URL.createObjectURL(file);
+    let element = null;
     try {
-      let element;
       if (isGif) {
         element = new Image();
         element.src = url;
         await element.decode();
+        checkMediaDimensions(element.naturalWidth, element.naturalHeight);
       } else {
         element = document.createElement('video');
         element.muted = true;
         element.loop = true;
         element.playsInline = true;
-        element.preload = 'auto';
+        element.preload = 'metadata';
         element.src = url;
         element.load();
+        if (element.readyState < 1) await new Promise((resolve, reject) => {
+          element.addEventListener('loadedmetadata', resolve, { once: true });
+          element.addEventListener('error', () => reject(new Error('This video format cannot play in this browser.')), { once: true });
+        });
+        checkMediaDimensions(element.videoWidth, element.videoHeight);
         element.play().catch(() => {});
         if (element.readyState < 2) await new Promise((resolve, reject) => {
           element.addEventListener('loadeddata', resolve, { once: true });
@@ -1439,6 +1624,9 @@ function bindControls() {
       rebuildExtrusion();
       showAlert('Animated texture loaded. GLB export captures one frame; the ZIP includes the source media.', 'info');
     } catch (err) {
+      element?.pause?.();
+      element?.removeAttribute?.('src');
+      element?.load?.();
       URL.revokeObjectURL(url);
       showAlert(err.message || 'Could not load this animated texture.');
     }
@@ -1525,6 +1713,20 @@ function bindControls() {
     setStage(state.stage >= 6 ? 1 : state.stage + 1);
   });
   dom.btnLessonAction.addEventListener('click', runLessonActivity);
+  document.getElementById('btnOpenArFromPanel').addEventListener('click', openProjectInAr);
+  document.getElementById('btnClearArProjects').addEventListener('click', async () => {
+    if (!window.confirm('Clear all saved AR projects from this browser? Existing local viewer links will stop working.')) return;
+    try {
+      await clearArExperiences();
+      state.arProjectId = '';
+      state.settings.expLaunchUrl = '';
+      document.getElementById('expLaunchUrl').value = '';
+      saveSettingsToStorage();
+      showAlert('Saved AR projects cleared from this browser.', 'success');
+    } catch (error) {
+      showAlert(error.message || 'Could not clear saved AR projects.');
+    }
+  });
   dom.btnLessonToggle.addEventListener('click', () => {
     setLessonCollapsed(!dom.lessonCard.classList.contains('is-collapsed'), true);
   });
@@ -1623,10 +1825,11 @@ async function boot() {
   state.settings.extCurveSegs = budget.curve_segments;
 
   restoreSettingsFromStorage();
-  const liveArUrl = new URL('./live-ar.html', location.href).href;
-  if ((!state.settings.expLaunchUrl || state.settings.expLaunchUrl === location.origin + location.pathname) && location.protocol.startsWith('http')) {
-    state.settings.expLaunchUrl = liveArUrl;
-  }
+  // The editor does not restore every imported image and media asset after reload.
+  state.arProjectId = '';
+  state.layerTextureAssignments = {};
+  state.layerVisibility = {};
+  state.settings.expLaunchUrl = ''; // A local project link exists only after this session creates it.
   dom.viewport.dataset.backdrop = state.settings.stageBackdrop;
 
   bindControls();

@@ -138,6 +138,7 @@ body.studio {
   .config-panel,
   .modal-backdrop,
   .stage-alert,
+  .lesson-card,
   #stage3dWrap,
   #stageTrace,
   #stageExport {
@@ -154,8 +155,10 @@ body.studio {
 
   #canvas2d {
     box-shadow: none !important;
-    max-width: 100% !important;
-    border: 2px solid #000000;
+    width: var(--target-print-width, 150mm) !important;
+    height: auto !important;
+    max-width: none !important;
+    border: 0 !important;
   }
 }
 

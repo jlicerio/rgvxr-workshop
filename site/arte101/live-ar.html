@@ -27,7 +27,41 @@
     #status { min-height:3em; font:13px/1.4 monospace; }
     .tag { display:inline-block; padding:3px 6px; background:#00c895; font:700 11px monospace; }
     .warning { background:#fff5bd; padding:10px; font-size:.85rem; }
-    @media(max-width:760px) { header { padding:12px; } main { padding:12px; } .layout { grid-template-columns:1fr; } .viewer,.preview { min-height:55vh; } }
+    @media(max-width:760px) {
+      header { padding:8px 10px; font-size:12px; }
+      main { padding:8px; }
+      main > .box { padding:10px; margin-bottom:8px; }
+      main > .box p { display:block; font-size:12px; margin:4px 0 0; }
+      h1 { font-size:1.1rem; }
+      .layout { grid-template-columns:1fr 1fr; grid-template-areas:"compile camera" "viewer viewer" "status status"; gap:8px; }
+      .layout > .viewer { grid-area:viewer; min-height:25svh; }
+      .layout > aside { display:contents; }
+      .layout > aside > section:nth-child(1) { grid-area:compile; }
+      .layout > aside > section:nth-child(2) { grid-area:camera; }
+      .layout > aside > section:nth-child(3) { grid-area:status; }
+      .box { padding:9px; margin:0; }
+      h2 { font-size:.8rem; }
+      .muted { font-size:12px; line-height:1.3; }
+      #cameraNote { display:none; }
+      button,.button { padding:8px 6px; font-size:12px; margin-top:5px; }
+      .preview { min-height:25svh; }
+      .preview img { width:min(48%,220px); box-shadow:6px 6px #111; }
+      #status { min-height:2em; }
+      .warning { display:none; }
+      body.ar-active { width:100%; height:100dvh; min-height:0; overflow:hidden; }
+      body.ar-active header, body.ar-active main > .box { display:none; }
+      body.ar-active main { width:100%; height:100dvh; max-width:none; padding:0; }
+      body.ar-active .layout { display:block; width:100%; height:100%; }
+      body.ar-active .viewer { position:fixed; inset:0; width:100%; height:100dvh; min-height:0; border:0; }
+      body.ar-active #ar-container { position:fixed; inset:0; }
+      body.ar-active aside > section:nth-child(1) { display:none; }
+      body.ar-active aside > section:nth-child(2) { position:fixed; z-index:5; left:12px; right:12px; bottom:max(12px,env(safe-area-inset-bottom)); padding:10px; margin:0; }
+      body.ar-active aside > section:nth-child(3) { position:fixed; z-index:5; top:max(12px,env(safe-area-inset-top)); left:12px; right:12px; padding:8px 10px; margin:0; background:#111; color:#fff; }
+      body.ar-active aside > section:nth-child(3) h2 { display:none; }
+      body.ar-active #status { min-height:0; }
+      body.ar-active aside > section:nth-child(2) h2, body.ar-active #cameraNote, body.ar-active #start { display:none; }
+      body.ar-active #stop { margin:0; }
+    }
   </style>
   <script type="importmap">
     {"imports":{"three":"./vendor/three-r160/build/three.module.js","three/addons/":"./vendor/three-r160/examples/jsm/"}}
@@ -38,29 +72,29 @@
   <main>
     <div class="box">
       <h1>Print the poster. Track the lettering.</h1>
-      <p>This page compiles the poster into a MindAR target, then anchors its traced extrusion to that image.</p>
+      <p>Camera tracking uses the printed poster. Project files stay in this browser.</p>
       <span class="tag">LOCAL COMPILER · LOCAL RUNTIME · NO CDN</span>
     </div>
     <div class="layout">
       <section class="viewer" aria-label="AR camera and model preview">
-        <div id="preview" class="preview"><img src="./assets/arte101-hi-lettering.svg" alt="HI lettering poster target"></div>
+        <div id="preview" class="preview"><img id="posterPreview" src="./assets/arte101-hi-lettering.svg" alt="HI lettering poster target"></div>
         <div id="ar-container" hidden></div>
       </section>
       <aside>
         <section class="box">
-          <h2>1. Compile this target</h2>
-          <p class="muted">Print the same poster at 100%. MindAR reads the full poster image.</p>
-          <a class="button" href="./assets/arte101-hi-lettering.svg" target="_blank" rel="noreferrer">OPEN PRINT TARGET</a>
+          <h2 id="compileTitle">1. Compile this target</h2>
+          <p class="muted" id="compileNote">Print the same poster at 100%. MindAR reads the full poster image.</p>
+          <a class="button" id="targetDownload" href="./assets/arte101-hi-lettering.svg" target="_blank" rel="noreferrer">OPEN PRINT TARGET</a>
           <progress id="progress" max="100" value="0"></progress>
-          <button class="primary" id="compile">COMPILE TARGET</button>
+          <button class="primary" id="compile" disabled>COMPILE TARGET</button>
         </section>
         <section class="box">
           <h2>2. Start image tracking</h2>
-          <p class="muted">Open this HTTPS link on your phone. Allow camera access when your browser asks.</p>
+          <p class="muted" id="cameraNote">Open the sample on your phone. Allow camera access when your browser asks.</p>
           <button id="start" disabled>START CAMERA</button>
           <button id="stop" disabled>STOP CAMERA</button>
         </section>
-        <section class="box"><h2>Session status</h2><div id="status" role="status" aria-live="polite">The poster preview is ready. Compile the target first.</div><p class="warning">The compiled target stays in this browser session. This page does not upload artwork or publish a public site.</p></section>
+        <section class="box"><h2>Session status</h2><div id="status" role="status" aria-live="polite">Loading the poster and model…</div><p class="warning">Custom projects stay in the browser profile that created them. The studio counts up to 50 MiB of project files across 8 records. It updates the current record during this session. A new image, sample, or draw canvas starts a new record. After reload, it starts a new record because it does not restore every imported asset. It rejects new saves when those limits are full. It removes expired records when you use the studio again. Projects expire after 7 days. Your browser can clear them sooner. This page does not upload artwork or publish projects.</p></section>
       </aside>
     </div>
   </main>

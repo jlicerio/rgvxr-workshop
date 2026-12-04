@@ -54988,42 +54988,33 @@ class LY {
     this.data = null;
   }
   // input html Images
-  compileImageTargets(t, e) {
-    return new Promise(async (s, o) => {
-      const r = [];
-      for (let c = 0; c < t.length; c++) {
-        const u = t[c], h = this.createProcessCanvas(u).getContext("2d");
-        h.drawImage(u, 0, 0, u.width, u.height);
-        const p = h.getImageData(0, 0, u.width, u.height), f = new Uint8Array(u.width * u.height);
-        for (let g = 0; g < f.length; g++) {
-          const b = g * 4;
-          f[g] = Math.floor((p.data[b] + p.data[b + 1] + p.data[b + 2]) / 3);
-        }
-        const m = { data: f, height: u.height, width: u.width };
-        r.push(m);
+  async compileImageTargets(t, e) {
+    const r = [];
+    for (let c = 0; c < t.length; c++) {
+      const u = t[c], h = this.createProcessCanvas(u).getContext("2d");
+      if (!h) throw new Error("Could not create a canvas context for the target image.");
+      h.drawImage(u, 0, 0, u.width, u.height);
+      const p = h.getImageData(0, 0, u.width, u.height), f = new Uint8Array(u.width * u.height);
+      for (let g = 0; g < f.length; g++) {
+        const b = g * 4;
+        f[g] = Math.floor((p.data[b] + p.data[b + 1] + p.data[b + 2]) / 3);
       }
-      const i = 50 / r.length;
-      let a = 0;
-      this.data = [];
-      for (let c = 0; c < r.length; c++) {
-        const u = r[c], d = P4(u), h = i / d.length, p = await MY(d, () => {
-          a += h, e(a);
-        });
-        this.data.push({
-          targetImage: u,
-          imageList: d,
-          matchingData: p
-        });
-      }
-      for (let c = 0; c < r.length; c++) {
-        const u = A4(r[c]);
-        this.data[c].trackingImageList = u;
-      }
-      const l = await this.compileTrack({ progressCallback: e, targetImages: r, basePercent: 50 });
-      for (let c = 0; c < r.length; c++)
-        this.data[c].trackingData = l[c];
-      s(this.data);
-    });
+      r.push({ data: f, height: u.height, width: u.width });
+    }
+    if (r.length === 0) throw new Error("Select at least one target image.");
+    const i = 50 / r.length;
+    let a = 0;
+    this.data = [];
+    for (let c = 0; c < r.length; c++) {
+      const u = r[c], d = P4(u), h = i / d.length, p = await MY(d, () => {
+        a += h, e(a);
+      });
+      this.data.push({ targetImage: u, imageList: d, matchingData: p });
+    }
+    for (let c = 0; c < r.length; c++) this.data[c].trackingImageList = A4(r[c]);
+    const l = await this.compileTrack({ progressCallback: e, targetImages: r, basePercent: 50 });
+    for (let c = 0; c < r.length; c++) this.data[c].trackingData = l[c];
+    return this.data;
   }
   // not exporting imageList because too large. rebuild this using targetImage
   exportData() {
@@ -55113,9 +55104,30 @@ class DY extends LY {
   compileTrack({ progressCallback: t, targetImages: e, basePercent: s }) {
     return new Promise((o, r) => {
       const i = new WY();
+      let settled = false;
+      const fail = (error) => {
+        if (settled) return;
+        settled = true;
+        i.terminate();
+        r(error instanceof Error ? error : new Error("MindAR target compilation failed."));
+      };
       i.onmessage = (a) => {
-        a.data.type === "progress" ? t(s + a.data.percent * s / 100) : a.data.type === "compileDone" && o(a.data.list);
-      }, i.postMessage({ type: "compile", targetImages: e });
+        if (a.data.type === "progress") {
+          try { t(s + a.data.percent * s / 100); } catch (error) { fail(error); }
+        }
+        else if (a.data.type === "compileDone") {
+          settled = true;
+          i.terminate();
+          o(a.data.list);
+        }
+      };
+      i.onerror = (error) => {
+        fail(new Error(error.message || "MindAR target compilation failed."));
+      };
+      i.onmessageerror = () => {
+        fail(new Error("MindAR compiler worker could not read its result."));
+      };
+      try { i.postMessage({ type: "compile", targetImages: e }); } catch (error) { fail(error); }
     });
   }
 }
